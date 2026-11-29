@@ -12,6 +12,7 @@ import { Plus, X, Save } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { sanitizeProfilePayload } from '@/utils/profileValidation';
 import {
+  loadOwnerAboutFields,
   loadSecureAboutFields,
   type AboutSecureDataStatus,
 } from '@/api/profileAbout';
@@ -112,16 +113,35 @@ function asEmail(value: unknown): string | undefined {
 }
 
 function SecureDataNotice({ status }: { status: AboutSecureDataStatus }) {
-  if (status !== 'unavailable' && status !== 'denied') return null;
+  if (
+    status !== 'unavailable' &&
+    status !== 'denied' &&
+    status !== 'unauthenticated' &&
+    status !== 'missing_profile'
+  ) {
+    return null;
+  }
   const unavailable = status === 'unavailable';
+  const message =
+    status === 'unauthenticated'
+      ? 'Sign in with Central Auth to read your own contact and basic details.'
+      : status === 'missing_profile'
+        ? 'Your profile row could not be found. This does not mean your saved details are empty.'
+        : unavailable
+          ? 'Contact and basic details are unavailable until the secure field-level read is approved and installed. This does not mean they are empty.'
+          : 'Some contact and basic details are not visible to you.';
   return (
     <div
-      data-testid={unavailable ? 'contact-secure-data-unavailable' : 'contact-secure-data-denied'}
+      data-testid={
+        unavailable
+          ? 'contact-secure-data-unavailable'
+          : status === 'denied'
+            ? 'contact-secure-data-denied'
+            : `contact-secure-data-${status}`
+      }
       className="mb-4 rounded-md border border-muted bg-muted/40 px-4 py-3 text-xs text-muted-foreground"
     >
-      {unavailable
-        ? 'Contact and basic details are unavailable until the secure field-level read is approved and installed. This does not mean they are empty.'
-        : 'Some contact and basic details are not visible to you.'}
+      {message}
     </div>
   );
 }
@@ -147,12 +167,19 @@ export const ContactBasicInfoForm: React.FC<ContactBasicInfoFormProps> = ({
     let active = true;
     const load = async () => {
       setSecureStatus('loading');
-      const secure = await loadSecureAboutFields(profileId);
+      const secure = isOwnProfile
+        ? await loadOwnerAboutFields()
+        : await loadSecureAboutFields(profileId);
       if (!active) return;
 
       setSecureStatus(secure.status);
       setVisibleFields(new Set(secure.visibleFields));
       setVisibilitySettings({ ...secure.visibilitySettings });
+      const birthDate = typeof secure.fields.birth_date === 'string'
+        ? secure.fields.birth_date
+        : typeof secure.fields.birthday === 'string'
+          ? secure.fields.birthday
+          : undefined;
       setFormData({
         email: asEmail(secure.fields.email),
         phone_country_code: typeof secure.fields.phone_country_code === 'string'
@@ -164,13 +191,10 @@ export const ContactBasicInfoForm: React.FC<ContactBasicInfoFormProps> = ({
         websites_social_links: asWebsiteLinks(secure.fields.websites_social_links),
         gender: typeof secure.fields.gender === 'string' ? secure.fields.gender : undefined,
         pronouns: typeof secure.fields.pronouns === 'string' ? secure.fields.pronouns : undefined,
-        birth_date: typeof secure.fields.birth_date === 'string'
-          ? secure.fields.birth_date
-          : typeof secure.fields.birthday === 'string'
-            ? secure.fields.birthday
-            : undefined,
+        birth_date: birthDate,
         birth_year: typeof secure.fields.birth_year === 'number' ? secure.fields.birth_year : undefined,
       });
+      setBirthDateParts(formatBirthDate(birthDate));
       setWebsites(asWebsiteLinks(secure.fields.websites_social_links));
     };
     void load();
@@ -362,7 +386,7 @@ export const ContactBasicInfoForm: React.FC<ContactBasicInfoFormProps> = ({
                 fieldKey="email_visibility"
                 value={visibilitySettings.email_visibility}
                 disabled={!canWriteSecureFields}
-                onChange={(value) => setFormData(prev => ({ ...prev, email_visibility: value }))}
+                onChange={(value) => setVisibilitySettings(prev => ({ ...prev, email_visibility: value }))}
               />
             </div>
             <Input
@@ -385,7 +409,7 @@ export const ContactBasicInfoForm: React.FC<ContactBasicInfoFormProps> = ({
                 fieldKey="phone_visibility"
                 value={visibilitySettings.phone_visibility}
                 disabled={!canWriteSecureFields}
-                onChange={(value) => setFormData(prev => ({ ...prev, phone_visibility: value }))}
+                onChange={(value) => setVisibilitySettings(prev => ({ ...prev, phone_visibility: value }))}
               />
             </div>
             <div className="flex gap-1.5 md:gap-2">
@@ -427,7 +451,7 @@ export const ContactBasicInfoForm: React.FC<ContactBasicInfoFormProps> = ({
                 fieldKey="websites_visibility"
                 value={visibilitySettings.websites_visibility}
                 disabled={!canWriteSecureFields}
-                onChange={(value) => setFormData(prev => ({ ...prev, websites_visibility: value }))}
+                onChange={(value) => setVisibilitySettings(prev => ({ ...prev, websites_visibility: value }))}
               />
             </div>
             {websites.length > 0 && (
@@ -495,7 +519,7 @@ export const ContactBasicInfoForm: React.FC<ContactBasicInfoFormProps> = ({
                 fieldKey="gender_visibility"
                 value={visibilitySettings.gender_visibility}
                 disabled={!canWriteSecureFields}
-                onChange={(value) => setFormData(prev => ({ ...prev, gender_visibility: value }))}
+                onChange={(value) => setVisibilitySettings(prev => ({ ...prev, gender_visibility: value }))}
               />
             </div>
             <Select value={formData.gender || ''} onValueChange={(value) => setFormData(prev => ({ ...prev, gender: value }))}>
@@ -513,7 +537,7 @@ export const ContactBasicInfoForm: React.FC<ContactBasicInfoFormProps> = ({
                 fieldKey="pronouns_visibility"
                 value={visibilitySettings.pronouns_visibility}
                 disabled={!canWriteSecureFields}
-                onChange={(value) => setFormData(prev => ({ ...prev, pronouns_visibility: value }))}
+                onChange={(value) => setVisibilitySettings(prev => ({ ...prev, pronouns_visibility: value }))}
               />
             </div>
             <div className="flex flex-col md:flex-row gap-1.5 md:gap-2">
@@ -547,7 +571,7 @@ export const ContactBasicInfoForm: React.FC<ContactBasicInfoFormProps> = ({
                 fieldKey="birth_date_visibility"
                 value={visibilitySettings.birth_date_visibility}
                 disabled={!canWriteSecureFields}
-                onChange={(value) => setFormData(prev => ({ ...prev, birth_date_visibility: value }))}
+                onChange={(value) => setVisibilitySettings(prev => ({ ...prev, birth_date_visibility: value }))}
               />
             </div>
             <div className="flex gap-1.5 md:gap-2">
@@ -575,7 +599,7 @@ export const ContactBasicInfoForm: React.FC<ContactBasicInfoFormProps> = ({
                 fieldKey="birth_year_visibility"
                 value={visibilitySettings.birth_year_visibility}
                 disabled={!canWriteSecureFields}
-                onChange={(value) => setFormData(prev => ({ ...prev, birth_year_visibility: value }))}
+                onChange={(value) => setVisibilitySettings(prev => ({ ...prev, birth_year_visibility: value }))}
               />
             </div>
             <Input

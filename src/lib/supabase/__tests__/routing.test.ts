@@ -59,6 +59,7 @@ describe('table and RPC ownership', () => {
     expect(domainForTable('restricted_users')).toBe('blocking');
     expect(domainForTable('friend_requests')).toBe('friends');
     expect(domainForTable('live_sessions')).toBe('live_streams');
+    expect(domainForTable('profile_details')).toBe('profiles');
     expect(domainForTable('unknown_table')).toBe('unknown_table');
     expect(domainForRpc('get_unread_conversation_ids')).toBe('message_reads');
     expect(domainForRpc('block_user')).toBe('blocking');
@@ -530,5 +531,91 @@ describe('Phase 3F confirmed 13-column registry mappings', () => {
     await expect(resolveDomainRoute('music', 'read')).rejects.toMatchObject({
       configCode: 'AMBIGUOUS_ROUTE',
     });
+  });
+});
+
+describe('Phase 3G-V profile_details routing', () => {
+  function profilesProjects(): InfrastructureProject[] {
+    return [
+      project(REGISTRY_PROJECT_KEYS.profiles, {
+        domain: 'profiles',
+        project_url: `https://${KNOWN_PROJECT_REFS.profiles}.supabase.co`,
+        responsibility: 'profiles',
+        operation_types: ['read', 'write', 'sync'],
+        read_destination: REGISTRY_PROJECT_KEYS.profiles,
+        write_destination: REGISTRY_PROJECT_KEYS.profiles,
+        partition_key: null,
+      }),
+    ];
+  }
+
+  it.each(['read', 'write'] as const)(
+    'resolves profile_details %s through the profiles domain and Profiles key',
+    async (operation) => {
+      loadInfrastructureProjects.mockResolvedValue(profilesProjects());
+
+      const route = await resolveTableRoute('profile_details', operation);
+
+      expect(route).toMatchObject({
+        projectKey: REGISTRY_PROJECT_KEYS.profiles,
+        domain: 'profiles',
+        operation,
+      });
+      expect(route.project.project_url).toBe(
+        `https://${KNOWN_PROJECT_REFS.profiles}.supabase.co`
+      );
+    }
+  );
+
+  it('uses the configured Profiles read and write destinations for profile_details', async () => {
+    loadInfrastructureProjects.mockResolvedValue(profilesProjects());
+
+    const readRoute = await resolveTableRoute('profile_details', 'read');
+    const writeRoute = await resolveTableRoute('profile_details', 'write');
+
+    expect(readRoute.operation).toBe('read');
+    expect(writeRoute.operation).toBe('write');
+    expect(readRoute.project).toMatchObject({
+      read_destination: REGISTRY_PROJECT_KEYS.profiles,
+      write_destination: REGISTRY_PROJECT_KEYS.profiles,
+    });
+    expect(writeRoute.project).toMatchObject({
+      read_destination: REGISTRY_PROJECT_KEYS.profiles,
+      write_destination: REGISTRY_PROJECT_KEYS.profiles,
+    });
+  });
+
+  it('keeps existing Profiles table and RPC routing unchanged', async () => {
+    loadInfrastructureProjects.mockResolvedValue(profilesProjects());
+
+    await expect(resolveTableRoute('profiles', 'read')).resolves.toMatchObject({
+      projectKey: REGISTRY_PROJECT_KEYS.profiles,
+      domain: 'profiles',
+      operation: 'read',
+    });
+    await expect(resolveRpcRoute('get_my_profile_about_fields')).resolves.toMatchObject({
+      projectKey: REGISTRY_PROJECT_KEYS.profiles,
+      domain: 'profiles',
+      operation: 'read',
+    });
+  });
+
+  it('still fails closed for an unknown table', async () => {
+    loadInfrastructureProjects.mockResolvedValue([]);
+
+    await expect(resolveTableRoute('unknown_table', 'read')).rejects.toMatchObject({
+      configCode: 'DOMAIN_NOT_FOUND',
+    });
+  });
+
+  it('still fails closed for ambiguous registry routes', async () => {
+    loadInfrastructureProjects.mockResolvedValue([
+      project('profile-details-1', { domain: 'profile_details' }),
+      project('profile-details-2', { domain: 'profile_details', priority: 2 }),
+    ]);
+
+    await expect(
+      resolveProjectRoute({ domain: 'profile_details', operation: 'read' })
+    ).rejects.toMatchObject({ configCode: 'AMBIGUOUS_ROUTE' });
   });
 });

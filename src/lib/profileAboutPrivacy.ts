@@ -1,4 +1,4 @@
-// Phase 3G-R — per-field profile privacy contract.
+// Phase 3G-R / 3G-S — per-field profile privacy contract.
 //
 // IMPORTANT: this is a specification used by tests and the SQL proposal. It is
 // NOT a browser security boundary. The browser must never fetch a private
@@ -6,9 +6,14 @@
 // read that derives the viewer from trusted Central Auth identity and applies
 // these rules before returning explicit columns may release these values.
 //
-// The browser read path is wired to a reviewed RPC; if that RPC is absent,
-// unauthorized, or malformed, the adapter fails closed. No private column is
-// granted to browser roles.
+// Two independent browser paths exist:
+//   1. Phase 3G-S owner-only read: no arguments; the database derives the owner
+//      from auth.uid() and returns all of that owner's own fields.
+//   2. Future visitor/friend read: remains disabled until authoritative
+//      Friends/Blocking authorization exists.
+//
+// If either RPC is absent, unauthorized, or malformed, its adapter fails
+// closed. No private column is granted to browser roles.
 
 import type { AboutSectionId } from '@/lib/profileAbout';
 
@@ -260,8 +265,17 @@ export const ADDITIONAL_PROFILE_VISIBILITY_SETTINGS: readonly {
   },
 ] as const;
 
-/** The browser-side RPC is wired; it stays fail-closed until the reviewed DB function exists. */
+/**
+ * Future visitor/friend read RPC. It accepts a target profile id and stays
+ * disabled until authoritative Friends/Blocking authorization is installed.
+ */
 export const PROFILE_ABOUT_READ_RPC = 'get_profile_about_fields' as const;
+
+/**
+ * Phase 3G-S owner-only read RPC. It accepts no arguments: the database derives
+ * the profile owner from auth.uid() and never trusts a browser-supplied id.
+ */
+export const MY_PROFILE_ABOUT_READ_RPC = 'get_my_profile_about_fields' as const;
 
 /**
  * Normalize legacy stored spellings to the three supported values.
@@ -296,12 +310,22 @@ export type AboutVisibilityValue =
 export type AboutVisibility = AboutVisibilityValue;
 
 /**
- * The secure browser read is deliberately disabled until an authorized reviewer
- * installs and verifies the reviewed database function. Setting this to true
- * without that verification would not make the read safe; it would only turn on
- * a request to a function that does not yet exist.
+ * The owner-only browser path is enabled. It calls a no-argument Profiles RPC;
+ * the database derives identity from auth.uid(). Until that reviewed function is
+ * installed, the adapter fails closed as `unavailable`. Enabling this flag does
+ * not grant any private-column SELECT or authorize any other user's data.
  */
-export const SECURE_ABOUT_FIELD_READ_AVAILABLE = false as const;
+export const SECURE_OWNER_ABOUT_FIELD_READ_AVAILABLE = true as const;
+
+/**
+ * The future visitor/friend read remains disabled. Authoritative Friends and
+ * Blocking authorization has not been verified, so the general RPC must not be
+ * called from the browser yet.
+ */
+export const SECURE_VISITOR_ABOUT_FIELD_READ_AVAILABLE = false as const;
+
+/** Backwards-compatible name used by earlier guards and tests. */
+export const SECURE_ABOUT_FIELD_READ_AVAILABLE = SECURE_VISITOR_ABOUT_FIELD_READ_AVAILABLE;
 
 /** One independent owner control per distinct visibility column. */
 export const ABOUT_VISIBILITY_EDITORS: readonly {
@@ -357,4 +381,17 @@ export const SECURE_ABOUT_OUTPUT_COLUMNS: readonly string[] = Object.freeze(
       )
     )
   )
+);
+
+/**
+ * All 18 logical owner fields the Phase 3G-S RPC must authorize. They map to
+ * the 19 explicit value columns documented in Phase 3G-R.
+ */
+export const OWNER_ABOUT_FIELD_KEYS: readonly string[] = Object.freeze(
+  ABOUT_PROFILE_FIELDS.filter((field) => field.requiresSecureRead).map((field) => field.key)
+);
+
+/** All 14 saved visibility settings the owner UI needs. */
+export const OWNER_ABOUT_VISIBILITY_COLUMNS: readonly string[] = Object.freeze(
+  ABOUT_VISIBILITY_EDITORS.map((editor) => editor.visibilityColumn)
 );

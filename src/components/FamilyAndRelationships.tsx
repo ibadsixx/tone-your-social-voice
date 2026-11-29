@@ -7,7 +7,11 @@ import { useToast } from '@/hooks/use-toast';
 import { dataClient } from '@/lib/supabase/dataClient';
 import { sanitizeProfilePayload } from '@/utils/profileValidation';
 import { Save, X, Edit, Users2 } from 'lucide-react';
-import { loadSecureAboutFields, type AboutSecureDataStatus } from '@/api/profileAbout';
+import {
+  loadOwnerAboutFields,
+  loadSecureAboutFields,
+  type AboutSecureDataStatus,
+} from '@/api/profileAbout';
 import { normalizeProfileVisibility, type ProfileVisibility } from '@/lib/profileAboutPrivacy';
 
 interface FamilyAndRelationshipsProps {
@@ -33,7 +37,9 @@ export const FamilyAndRelationships: React.FC<FamilyAndRelationshipsProps> = ({
 
   const loadRelationshipData = async () => {
     setSecureStatus('loading');
-    const result = await loadSecureAboutFields(profileId);
+    const result = isOwnProfile
+      ? await loadOwnerAboutFields()
+      : await loadSecureAboutFields(profileId);
     const status = typeof result.fields.relationship_status === 'string'
       ? result.fields.relationship_status
       : '';
@@ -105,6 +111,20 @@ export const FamilyAndRelationships: React.FC<FamilyAndRelationshipsProps> = ({
       return (
         <div data-testid="family-secure-data-unavailable" className="text-xs md:text-sm text-muted-foreground">
           Relationship status is unavailable until the secure field-level read is approved and installed. This does not mean it is empty.
+        </div>
+      );
+    }
+    if (secureStatus === 'unauthenticated') {
+      return (
+        <div className="text-xs md:text-sm text-muted-foreground">
+          Sign in with Central Auth to read your own relationship status.
+        </div>
+      );
+    }
+    if (secureStatus === 'missing_profile') {
+      return (
+        <div className="text-xs md:text-sm text-muted-foreground">
+          Your profile row could not be found. This does not mean your saved relationship status is empty.
         </div>
       );
     }

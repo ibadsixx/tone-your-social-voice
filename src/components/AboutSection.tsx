@@ -33,7 +33,11 @@ import { DetailsAboutYouSection } from './DetailsAboutYouSection';
 import OverviewSection from './OverviewSection';
 import { ABOUT_SECTIONS } from '@/lib/profileAbout';
 import type { AboutSectionId } from '@/lib/profileAbout';
-import { loadSecureAboutFields, type AboutSecureDataStatus } from '@/api/profileAbout';
+import {
+  loadOwnerAboutFields,
+  loadSecureAboutFields,
+  type AboutSecureDataStatus,
+} from '@/api/profileAbout';
 import { getCompanyById, getCollegeById, getHighSchoolById } from '@/api/users';
 
 interface AboutSectionProps {
@@ -174,12 +178,14 @@ const AboutSection = ({ profileId, isOwnProfile, activeSection: controlledSectio
 
       if (detailsError) throw detailsError;
 
-      // Phase 3G-N/3G-Q: email, phone, birth, work/education IDs, gender,
+      // Phase 3G-N/3G-Q/3G-S: email, phone, birth, work/education IDs, gender,
       // pronouns and all *_visibility fields are private profile columns. No
-      // direct SELECT (owner or viewer) is retained as a fallback. The
-      // fail-closed adapter reports whether an approved field-level read is
-      // available; it never sends a browser-supplied viewer id.
-      const secureFields = await loadSecureAboutFields(profileId);
+      // direct SELECT (owner or viewer) is retained as a fallback. The owner
+      // uses a separate no-argument RPC; visitors keep the disabled general
+      // adapter. Neither path sends a browser-supplied viewer id.
+      const secureFields = isOwnProfile
+        ? await loadOwnerAboutFields()
+        : await loadSecureAboutFields(profileId);
       setSecureAboutStatus(secureFields.status);
       const secureProfile = secureFields.fields as ProfileData;
       setProfileData(secureProfile);
@@ -853,6 +859,20 @@ const AboutSection = ({ profileId, isOwnProfile, activeSection: controlledSectio
         </div>
       );
     }
+    if (SECTIONS_WITH_PRIVATE_PROFILE_FIELDS.has(section as AboutSectionId) && secureAboutStatus === 'unauthenticated') {
+      return (
+        <div data-testid="about-section-secure-data-unauthenticated" className="text-center text-muted-foreground py-8">
+          Sign in with Central Auth to read your own private details.
+        </div>
+      );
+    }
+    if (SECTIONS_WITH_PRIVATE_PROFILE_FIELDS.has(section as AboutSectionId) && secureAboutStatus === 'missing_profile') {
+      return (
+        <div data-testid="about-section-secure-data-missing-profile" className="text-center text-muted-foreground py-8">
+          Your profile row could not be found. This does not mean your saved values are empty.
+        </div>
+      );
+    }
 
     if (details.length === 0) {
       return (
@@ -1126,6 +1146,24 @@ const AboutSection = ({ profileId, isOwnProfile, activeSection: controlledSectio
                 className="mb-4 rounded-md border border-muted bg-muted/40 px-4 py-3 text-xs text-muted-foreground"
               >
                 Some private About details are not visible to you.
+              </div>
+            )}
+          {SECTIONS_WITH_PRIVATE_PROFILE_FIELDS.has(activeSection) &&
+            secureAboutStatus === 'unauthenticated' && (
+              <div
+                data-testid="about-secure-data-unauthenticated"
+                className="mb-4 rounded-md border border-muted bg-muted/40 px-4 py-3 text-xs text-muted-foreground"
+              >
+                Sign in with Central Auth to read your own private About details.
+              </div>
+            )}
+          {SECTIONS_WITH_PRIVATE_PROFILE_FIELDS.has(activeSection) &&
+            secureAboutStatus === 'missing_profile' && (
+              <div
+                data-testid="about-secure-data-missing-profile"
+                className="mb-4 rounded-md border border-muted bg-muted/40 px-4 py-3 text-xs text-muted-foreground"
+              >
+                Your profile row could not be found. This does not mean your saved values are empty.
               </div>
             )}
           {loading && secureAboutStatus === 'loading' && (

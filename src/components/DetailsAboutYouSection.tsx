@@ -18,7 +18,11 @@ import {
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
 
-import { loadSecureAboutFields, type AboutSecureDataStatus } from '@/api/profileAbout';
+import {
+  loadOwnerAboutFields,
+  loadSecureAboutFields,
+  type AboutSecureDataStatus,
+} from '@/api/profileAbout';
 import { normalizeProfileVisibility } from '@/lib/profileAboutPrivacy';
 
 interface DetailsAboutYouSectionProps {
@@ -74,7 +78,9 @@ export const DetailsAboutYouSection = ({
 
   const loadSecureFields = async () => {
     setSecureStatus('loading');
-    const result = await loadSecureAboutFields(profileId);
+    const result = isOwnProfile
+      ? await loadOwnerAboutFields()
+      : await loadSecureAboutFields(profileId);
     setSecureStatus(result.status);
     setVisibleFields(new Set(result.visibleFields));
     setSecureFields({ ...result.fields });
@@ -146,6 +152,12 @@ export const DetailsAboutYouSection = ({
           </p>
         );
       }
+      if (secureStatus === 'unauthenticated') {
+        return <p className="text-xs md:text-sm text-muted-foreground">Sign in with Central Auth to read your own details.</p>;
+      }
+      if (secureStatus === 'missing_profile') {
+        return <p className="text-xs md:text-sm text-muted-foreground">Your profile row could not be found; saved values are not known to be empty.</p>;
+      }
       if (!ready) return <p className="text-xs md:text-sm text-muted-foreground">Loading...</p>;
       return <p className="text-xs md:text-sm text-muted-foreground">Not visible to you.</p>;
     }
@@ -153,6 +165,20 @@ export const DetailsAboutYouSection = ({
       return <p className="text-xs md:text-sm text-muted-foreground">{emptyLabel}</p>;
     }
     return <p className="text-xs md:text-sm text-foreground whitespace-pre-wrap">{value}</p>;
+  };
+
+  const ownerReadNotice = (label: string) => {
+    if (secureStatus === 'unauthenticated') {
+      return <p className="text-xs md:text-sm text-muted-foreground">Sign in with Central Auth to read your own {label}.</p>;
+    }
+    if (secureStatus === 'missing_profile') {
+      return <p className="text-xs md:text-sm text-muted-foreground">Your profile row could not be found; saved {label} values are not known to be empty.</p>;
+    }
+    return (
+      <p data-testid="details-secure-data-unavailable" className="text-xs md:text-sm text-muted-foreground">
+        {label} is unavailable until the secure field-level read is approved and installed.
+      </p>
+    );
   };
 
   return (
@@ -177,9 +203,7 @@ export const DetailsAboutYouSection = ({
               )}
             </div>
             {isOwnProfile && !ready ? (
-              <p data-testid="details-secure-data-unavailable" className="text-xs md:text-sm text-muted-foreground">
-                About You is unavailable until the secure field-level read is approved and installed.
-              </p>
+              ownerReadNotice('About You')
             ) : isOwnProfile ? (
               renderPrivateText('about_you', secureText('about_you'), 'Write some details about yourself')
             ) : (
@@ -202,9 +226,7 @@ export const DetailsAboutYouSection = ({
               )}
             </div>
             {isOwnProfile && !ready ? (
-              <p className="text-xs md:text-sm text-muted-foreground">
-                Name pronunciation is unavailable until the secure field-level read is approved and installed.
-              </p>
+              ownerReadNotice('Name pronunciation')
             ) : isOwnProfile ? (
               renderPrivateText('name_pronunciation', secureText('name_pronunciation'), 'Add a pronunciation of your name')
             ) : (
