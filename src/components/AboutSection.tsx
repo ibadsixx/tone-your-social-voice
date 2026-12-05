@@ -874,6 +874,35 @@ const AboutSection = ({ profileId, isOwnProfile, activeSection: controlledSectio
       );
     }
 
+
+    // Work and Education must render RPC values even when profile_details is empty,
+    // otherwise RPC-only owner data would look empty. Check work_education first.
+    if (section === 'work_education') {
+      const rpcReady = secureAboutStatus === 'ready';
+      const jobFunction =
+        details.find(d => d.field_name === 'job_function')?.field_value ||
+        (rpcReady ? profileData.function : undefined);
+      const jobCompany =
+        details.find(d => d.field_name === 'job_company')?.field_value ||
+        (rpcReady ? selectedCompany?.name : undefined);
+      const college =
+        details.find(d => d.field_name === 'college')?.field_value ||
+        (rpcReady ? selectedCollege?.name || profileData.college : undefined);
+      const highSchool =
+        details.find(d => d.field_name === 'high_school')?.field_value ||
+        (rpcReady ? selectedHighSchool?.name || profileData.high_school : undefined);
+
+      if (!jobFunction && !jobCompany && !college && !highSchool) {
+        return (
+          <div className="text-center text-muted-foreground py-8">
+            {isOwnProfile
+              ? 'Add information to your work and education section'
+              : 'No work and education information available'}
+          </div>
+        );
+      }
+    }
+
     if (details.length === 0) {
       return (
         <div className="text-center text-muted-foreground py-8">
