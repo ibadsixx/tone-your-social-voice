@@ -169,15 +169,28 @@ const AboutSection = ({ profileId, isOwnProfile, activeSection: controlledSectio
 
   const fetchProfileDetails = async () => {
     setSecureAboutStatus('loading');
+
+    // profile_details is an auxiliary table. A failure here must not discard
+    // values the owner-only RPC successfully returned; the two sources are
+    // loaded independently and merged at render time.
+    let auxiliaryDetails: ProfileDetail[] = [];
     try {
-      // Fetch profile_details (a separate table, not private profiles columns).
       const { data: details, error: detailsError } = await dataClient
         .from('profile_details')
         .select('*')
         .eq('profile_id', profileId);
 
       if (detailsError) throw detailsError;
+      auxiliaryDetails = details || [];
+    } catch {
+      toast({
+        title: 'Error',
+        description: 'Failed to load some profile details',
+        variant: 'destructive'
+      });
+    }
 
+    try {
       // Phase 3G-N/3G-Q/3G-S: email, phone, birth, work/education IDs, gender,
       // pronouns and all *_visibility fields are private profile columns. No
       // direct SELECT (owner or viewer) is retained as a fallback. The owner
@@ -202,7 +215,7 @@ const AboutSection = ({ profileId, isOwnProfile, activeSection: controlledSectio
       setSelectedCompany(company && !company.error ? company.data ?? null : null);
       setSelectedCollege(college && !college.error ? college.data ?? null : null);
       setSelectedHighSchool(highSchool && !highSchool.error ? highSchool.data ?? null : null);
-      setProfileDetails(details || []);
+      setProfileDetails(auxiliaryDetails);
     } catch {
       setSecureAboutStatus('unavailable');
       setSecureVisibilitySettings({});
@@ -875,35 +888,10 @@ const AboutSection = ({ profileId, isOwnProfile, activeSection: controlledSectio
     }
 
 
-    // Work and Education must render RPC values even when profile_details is empty,
-    // otherwise RPC-only owner data would look empty. Check work_education first.
-    if (section === 'work_education') {
-      const rpcReady = secureAboutStatus === 'ready';
-      const jobFunction =
-        details.find(d => d.field_name === 'job_function')?.field_value ||
-        (rpcReady ? profileData.function : undefined);
-      const jobCompany =
-        details.find(d => d.field_name === 'job_company')?.field_value ||
-        (rpcReady ? selectedCompany?.name : undefined);
-      const college =
-        details.find(d => d.field_name === 'college')?.field_value ||
-        (rpcReady ? selectedCollege?.name || profileData.college : undefined);
-      const highSchool =
-        details.find(d => d.field_name === 'high_school')?.field_value ||
-        (rpcReady ? selectedHighSchool?.name || profileData.high_school : undefined);
-
-      if (!jobFunction && !jobCompany && !college && !highSchool) {
-        return (
-          <div className="text-center text-muted-foreground py-8">
-            {isOwnProfile
-              ? 'Add information to your work and education section'
-              : 'No work and education information available'}
-          </div>
-        );
-      }
-    }
-
-    if (details.length === 0) {
+    // Work and Education renders from profile_details OR the owner RPC, so an
+    // empty profile_details table must not short-circuit into the generic empty
+    // state. Its own branch below decides whether any value is displayable.
+    if (details.length === 0 && section !== 'work_education') {
       return (
         <div className="text-center text-muted-foreground py-8">
           {isOwnProfile 
@@ -916,33 +904,67 @@ const AboutSection = ({ profileId, isOwnProfile, activeSection: controlledSectio
 
     // Special formatting for work_education section
     if (section === 'work_education') {
-      const jobFunction = details.find(d => d.field_name === 'job_function')?.field_value || profileData.function;
-      const jobCompany = details.find(d => d.field_name === 'job_company')?.field_value || selectedCompany?.name;
-      const college = details.find(d => d.field_name === 'college')?.field_value || selectedCollege?.name || profileData.college;
-      const highSchool = details.find(d => d.field_name === 'high_school')?.field_value || selectedHighSchool?.name || profileData.high_school;
+      // Helper: treat null, undefined, empty strings, and whitespace-only strings as missing.
+      const isBlank = (value: unknown) =>
+        value == null || (typeof value === 'string' && value.trim() === '');
+      const text = (value: unknown) => (typeof value === 'string' ? value : undefined);
+
+      // job_function: use profile_details value if present, otherwise RPC value
+      const profileDetailsJobFn = text(details.find(d => d.field_name === 'job_function')?.field_value);
+      const rpcJobFn = secureAboutStatus === 'ready' ? text(profileData.function) : undefined;
+      const jobFunction = isBlank(profileDetailsJobFn) ? rpcJobFn : profileDetailsJobFn;
+
+      // job_company: use profile_details value if present, otherwise RPC resolved name
+      const profileDetailsJobCompany = text(details.find(d => d.field_name === 'job_company')?.field_value);
+      const rpcJobCompany = secureAboutStatus === 'ready' ? selectedCompany?.name : undefined;
+      const jobCompany = isBlank(profileDetailsJobCompany) ? rpcJobCompany : profileDetailsJobCompany;
+
+      // college: use profile_details value if present, otherwise RPC value (resolved name or college name)
+      const profileDetailsCollege = text(details.find(d => d.field_name === 'college')?.field_value);
+      const rpcCollege = secureAboutStatus === 'ready' ? selectedCollege?.name || profileData.college : undefined;
+      const college = isBlank(profileDetailsCollege) ? rpcCollege : profileDetailsCollege;
+
+      // high_school: use profile_details value if present, otherwise RPC value (resolved name or high_school name)
+      const profileDetailsHighSchool = text(details.find(d => d.field_name === 'high_school')?.field_value);
+      const rpcHighSchool = secureAboutStatus === 'ready' ? selectedHighSchool?.name || profileData.high_school : undefined;
+      const highSchool = isBlank(profileDetailsHighSchool) ? rpcHighSchool : profileDetailsHighSchool;
+
+      const workHasContent = !isBlank(jobFunction) || !isBlank(jobCompany);
+      const educationHasContent = !isBlank(college) || !isBlank(highSchool);
+      // Empty state: only show "Add information" when NO displayable value exists.
+      if (!workHasContent && !educationHasContent) {
+        return (
+          <div className="text-center text-muted-foreground py-8">
+            {isOwnProfile
+              ? 'Add information to your work and education section'
+              : 'No work and education information available'}
+          </div>
+        );
+      }
 
       return (
         <div className="space-y-4 md:space-y-6">
           {/* Work Section */}
-          {(jobFunction || jobCompany) && (
+          {workHasContent && (
             <div>
               <h4 className="font-semibold text-base md:text-lg mb-1 md:mb-2">Work</h4>
               <p className="text-sm md:text-base text-muted-foreground">
-                {jobFunction && jobCompany 
-                  ? `${jobFunction} at ${jobCompany}`
-                  : jobFunction || jobCompany
-                }
+                {workHasContent && (
+                  !isBlank(jobFunction) && !isBlank(jobCompany)
+                    ? `${jobFunction} at ${jobCompany}`
+                    : !isBlank(jobFunction) ? jobFunction : jobCompany
+                )}
               </p>
             </div>
           )}
           
           {/* Education Section */}
-          {(college || highSchool) && (
+          {educationHasContent && (
             <div>
               <h4 className="font-semibold text-base md:text-lg mb-1 md:mb-2">Education</h4>
               <div className="text-sm md:text-base text-muted-foreground space-y-1">
-                {college && <p>Study in {college}</p>}
-                {highSchool && <p>Postgraduate studies in {highSchool}</p>}
+                {educationHasContent && !isBlank(college) && <p>Study in {college}</p>}
+                {educationHasContent && !isBlank(highSchool) && <p>Postgraduate studies in {highSchool}</p>}
               </div>
             </div>
           )}
