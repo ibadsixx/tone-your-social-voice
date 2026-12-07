@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { dataClient } from '@/lib/supabase/dataClient';
 import { useAuth } from '@/hooks/useAuth';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -149,6 +149,8 @@ const AboutSection = ({ profileId, isOwnProfile, activeSection: controlledSectio
   const [selectedHighSchool, setSelectedHighSchool] = useState<HighSchool | null>(null);
   const [customFunction, setCustomFunction] = useState('');
   const [loading, setLoading] = useState(true);
+  const [savingSection, setSavingSection] = useState<string | null>(null);
+  const savingRef = useRef(false);
   const [secureAboutStatus, setSecureAboutStatus] = useState<AboutSecureDataStatus>('loading');
   const [secureVisibilitySettings, setSecureVisibilitySettings] = useState<Record<string, string | null>>({});
   const [internalSection, setInternalSection] = useState<AboutSectionId>('overview');
@@ -305,11 +307,16 @@ const AboutSection = ({ profileId, isOwnProfile, activeSection: controlledSectio
 
   const handleSaveSection = async (section: string) => {
     if (!isOwnProfile || !user?.id) return;
+    // Guard against a second click while the first save is still in flight. The
+    // ref also covers two clicks dispatched before React re-renders the button.
+    if (savingRef.current) return;
     const canWriteVisibility = secureAboutStatus === 'ready';
     // Never write private profile values while the authoritative owner read is
     // unavailable; an edit loaded from empty defaults could overwrite real data.
     if (section === 'work_education' && !canWriteVisibility) return;
 
+    savingRef.current = true;
+    setSavingSection(section);
     try {
       if (section === 'work_education') {
         // Handle work_education section with profiles table
@@ -428,16 +435,20 @@ const AboutSection = ({ profileId, isOwnProfile, activeSection: controlledSectio
         description: 'Failed to update profile details',
         variant: 'destructive'
       });
+    } finally {
+      savingRef.current = false;
+      setSavingSection(null);
     }
   };
 
   const handleCancelEdit = () => {
+    // Nothing was persisted, so the already-loaded data is still authoritative.
+    // Re-reading the owner RPC and profile_details here would add avoidable
+    // requests every time a user opens and closes an editor.
     setEditingSection(null);
-      setEditForm({});
-      setVisibilityForm({});
-      setCustomFunction('');
-      // Reset company selection when canceling
-    fetchProfileDetails();
+    setEditForm({});
+    setVisibilityForm({});
+    setCustomFunction('');
   };
 
   const updateFormField = (fieldName: string, value: string) => {
@@ -725,9 +736,9 @@ const AboutSection = ({ profileId, isOwnProfile, activeSection: controlledSectio
           </div>
 
           <div className="flex gap-2 pt-4">
-            <Button onClick={() => handleSaveSection(section)}>
+            <Button onClick={() => handleSaveSection(section)} disabled={savingSection === section}>
               <Save className="h-4 w-4 mr-2" />
-              Save
+              {savingSection === section ? 'Saving…' : 'Save'}
             </Button>
             <Button variant="outline" onClick={handleCancelEdit}>
               <X className="h-4 w-4 mr-2" />
@@ -842,7 +853,7 @@ const AboutSection = ({ profileId, isOwnProfile, activeSection: controlledSectio
           </div>
         ))}
         <div className="flex gap-2 pt-4">
-          <Button onClick={() => handleSaveSection(section)}>
+          <Button onClick={() => handleSaveSection(section)} disabled={savingSection === section}>
             <Save className="h-4 w-4 mr-2" />
             Save
           </Button>

@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -153,6 +153,7 @@ export const ContactBasicInfoForm: React.FC<ContactBasicInfoFormProps> = ({
 }) => {
   const { toast } = useToast();
   const [loading, setLoading] = useState(false);
+  const submittingRef = useRef(false);
   const [formData, setFormData] = useState<ProfileData>({});
   const [websites, setWebsites] = useState<WebsiteLink[]>([]);
   const [newWebsite, setNewWebsite] = useState({ type: 'website', url: '', label: '' });
@@ -208,6 +209,9 @@ export const ContactBasicInfoForm: React.FC<ContactBasicInfoFormProps> = ({
 
   const handleSave = async () => {
     if (!isOwnProfile || !canWriteSecureFields) return;
+    // Ref guard covers two clicks dispatched before the loading state renders.
+    if (submittingRef.current) return;
+    submittingRef.current = true;
 
     setLoading(true);
     try {
@@ -233,13 +237,14 @@ export const ContactBasicInfoForm: React.FC<ContactBasicInfoFormProps> = ({
 
       toast({ title: 'Success', description: 'Contact and basic info updated successfully!' });
       onSave?.();
-    } catch (error: any) {
+    } catch (error) {
       toast({
         title: 'Error',
-        description: error.message || 'Failed to update profile',
+        description: error instanceof Error ? error.message : 'Failed to update profile',
         variant: 'destructive'
       });
     } finally {
+      submittingRef.current = false;
       setLoading(false);
     }
   };

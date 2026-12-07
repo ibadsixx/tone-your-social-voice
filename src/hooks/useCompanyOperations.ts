@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useCallback, useState } from 'react';
 import { dataClient } from '@/lib/supabase/dataClient';
 
 export interface Company {
@@ -10,7 +10,10 @@ export interface Company {
 export const useCompanyOperations = () => {
   const [loading, setLoading] = useState(false);
 
-  const getAllCompanies = async (): Promise<Company[]> => {
+  // These callbacks are returned to components and used in effect dependency
+  // arrays. They must keep a stable identity, otherwise an effect that loads on
+  // mount re-runs after each state update it causes and loops forever.
+  const getAllCompanies = useCallback(async (): Promise<Company[]> => {
     setLoading(true);
     try {
       const { data, error } = await dataClient
@@ -26,9 +29,9 @@ export const useCompanyOperations = () => {
     } finally {
       setLoading(false);
     }
-  };
+  }, []);
 
-  const searchCompanies = async (query: string): Promise<Company[]> => {
+  const searchCompanies = useCallback(async (query: string): Promise<Company[]> => {
     if (!query || query.length < 2) {
       return [];
     }
@@ -50,9 +53,9 @@ export const useCompanyOperations = () => {
     } finally {
       setLoading(false);
     }
-  };
+  }, []);
 
-  const createCompany = async (name: string, type: string): Promise<Company | null> => {
+  const createCompany = useCallback(async (name: string, type: string): Promise<Company | null> => {
     try {
       const { data, error } = await dataClient
         .from('companies')
@@ -69,9 +72,9 @@ export const useCompanyOperations = () => {
       console.error('Error creating company:', error);
       return null;
     }
-  };
+  }, []);
 
-  const getCompanyById = async (id: string): Promise<Company | null> => {
+  const getCompanyById = useCallback(async (id: string): Promise<Company | null> => {
     if (!id) return null;
 
     try {
@@ -87,7 +90,7 @@ export const useCompanyOperations = () => {
       console.error('Error fetching company:', error);
       return null;
     }
-  };
+  }, []);
 
   return {
     getAllCompanies,

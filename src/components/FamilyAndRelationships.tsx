@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { RelationshipSelector } from '@/components/RelationshipSelector';
@@ -25,6 +25,7 @@ export const FamilyAndRelationships: React.FC<FamilyAndRelationshipsProps> = ({
 }) => {
   const { toast } = useToast();
   const [loading, setLoading] = useState(false);
+  const submittingRef = useRef(false);
   const [isEditing, setIsEditing] = useState(false);
   const [secureStatus, setSecureStatus] = useState<AboutSecureDataStatus>('loading');
   const [visibleFields, setVisibleFields] = useState<ReadonlySet<string>>(new Set());
@@ -61,6 +62,9 @@ export const FamilyAndRelationships: React.FC<FamilyAndRelationshipsProps> = ({
 
   const handleSaveRelationship = async () => {
     if (!isOwnProfile || !ready) return;
+    // Ref guard covers two clicks dispatched before the loading state renders.
+    if (submittingRef.current) return;
+    submittingRef.current = true;
 
     try {
       setLoading(true);
@@ -78,13 +82,14 @@ export const FamilyAndRelationships: React.FC<FamilyAndRelationshipsProps> = ({
       toast({ title: 'Success', description: 'Relationship status updated successfully' });
       setIsEditing(false);
       await loadRelationshipData();
-    } catch (error: any) {
+    } catch (error) {
       toast({
         title: 'Error',
-        description: error.message || 'Failed to update relationship status',
+        description: error instanceof Error ? error.message : 'Failed to update relationship status',
         variant: 'destructive'
       });
     } finally {
+      submittingRef.current = false;
       setLoading(false);
     }
   };

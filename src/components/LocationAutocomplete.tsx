@@ -28,12 +28,17 @@ export const LocationAutocomplete = ({
   const { searchPlaces, loading } = useLocation();
   const inputRef = useRef<HTMLInputElement>(null);
   const suggestionsRef = useRef<HTMLDivElement>(null);
+  // Only query the geocoder after the user actually types. Without this, a saved
+  // city passed in as `value` fires a network search the moment the editor
+  // mounts, which is unrelated work for opening the form.
+  const userTypedRef = useRef(false);
 
   useEffect(() => {
     setQuery(value);
   }, [value]);
 
   useEffect(() => {
+    if (!userTypedRef.current) return;
     const searchTimeout = setTimeout(async () => {
       if (query.length >= 2) {
         const results = await searchPlaces(query);
@@ -51,12 +56,16 @@ export const LocationAutocomplete = ({
 
   const handleInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const newValue = e.target.value;
+    userTypedRef.current = true;
     setQuery(newValue);
     onChange(newValue);
   };
 
   const handleSuggestionClick = (suggestion: PlaceResult) => {
     const formattedLocation = suggestion.display_name;
+    // Setting the query from a selected suggestion should not trigger another
+    // geocoder request for the value the user just picked.
+    userTypedRef.current = false;
     setQuery(formattedLocation);
     onChange(formattedLocation);
     setShowSuggestions(false);

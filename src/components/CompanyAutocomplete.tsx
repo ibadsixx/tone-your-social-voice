@@ -32,14 +32,18 @@ export const CompanyAutocomplete = ({
   const { getAllCompanies, createCompany, loading } = useCompanyOperations();
   const inputRef = useRef<HTMLInputElement>(null);
   const suggestionsRef = useRef<HTMLDivElement>(null);
+  const loadStartedRef = useRef(false);
 
-  // Load all companies on mount
+  // Load all companies once per mount. The ref guard also prevents the extra
+  // development StrictMode effect invocation from issuing a duplicate query.
   useEffect(() => {
+    if (loadStartedRef.current) return;
+    loadStartedRef.current = true;
     const loadCompanies = async () => {
       const companies = await getAllCompanies();
       setAllCompanies(companies);
     };
-    loadCompanies();
+    void loadCompanies();
   }, [getAllCompanies]);
 
   // Filter companies based on input value

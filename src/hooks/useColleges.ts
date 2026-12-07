@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { dataClient } from '@/lib/supabase/dataClient';
 
 export interface College {
@@ -10,9 +10,13 @@ export const useColleges = () => {
   const [colleges, setColleges] = useState<College[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const fetchedRef = useRef(false);
 
   useEffect(() => {
-    fetchColleges();
+    // StrictMode runs effects twice in development; only fetch once per mount.
+    if (fetchedRef.current) return;
+    fetchedRef.current = true;
+    void fetchColleges();
   }, []);
 
   const fetchColleges = async () => {
