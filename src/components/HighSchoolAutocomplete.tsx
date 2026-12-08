@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from 'react';
+import { useState, useRef } from 'react';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Card } from '@/components/ui/card';
@@ -15,6 +15,8 @@ interface HighSchoolAutocompleteProps {
   className?: string;
 }
 
+const MIN_NAME_LENGTH = 2;
+
 export const HighSchoolAutocomplete = ({ 
   label, 
   placeholder, 
@@ -23,24 +25,47 @@ export const HighSchoolAutocomplete = ({
   className 
 }: HighSchoolAutocompleteProps) => {
   const [inputValue, setInputValue] = useState('');
-  const [filteredHighSchools, setFilteredHighSchools] = useState<HighSchool[]>([]);
   const [showSuggestions, setShowSuggestions] = useState(false);
-  const [selectedIndex, setSelectedIndex] = useState(-1);
   const [showAddForm, setShowAddForm] = useState(false);
   const [newHighSchoolName, setNewHighSchoolName] = useState('');
-  const { highSchools, loading, searchHighSchools, createHighSchool } = useHighSchools();
+  const [createError, setCreateError] = useState<string | null>(null);
+  const { highSchools, loading, creating, searchHighSchools, createHighSchool } = useHighSchools();
   const inputRef = useRef<HTMLInputElement>(null);
   const suggestionsRef = useRef<HTMLDivElement>(null);
 
-  const handleAddHighSchool = async () => {
-    if (!newHighSchoolName.trim()) return;
-    
-    const newHighSchool = await createHighSchool(newHighSchoolName.trim());
-    if (newHighSchool) {
-      onChange(newHighSchool);
+  const handleCreate = async (rawName: string) => {
+    setCreateError(null);
+    const name = rawName.trim();
+
+    if (name.length < MIN_NAME_LENGTH) {
+      setCreateError(`Enter at least ${MIN_NAME_LENGTH} characters for the high school name.`);
+      return;
+    }
+
+    const result = await createHighSchool(name);
+    if (result.school) {
+      onChange(result.school);
+      setInputValue('');
+      setShowSuggestions(false);
       setNewHighSchoolName('');
       setShowAddForm(false);
+    } else if (result.error) {
+      setCreateError(result.error);
     }
+  };
+
+  const handleSuggestionClick = (highSchool: HighSchool) => {
+    onChange(highSchool);
+    setInputValue('');
+    setCreateError(null);
+    setShowSuggestions(false);
+  };
+
+  const handleClearSelection = () => {
+    onChange(null);
+    setInputValue('');
+    setCreateError(null);
+    inputRef.current?.focus();
   };
 
   return (
@@ -55,23 +80,32 @@ export const HighSchoolAutocomplete = ({
             <Input
               placeholder="Enter high school name"
               value={newHighSchoolName}
-              onChange={(e) => setNewHighSchoolName(e.target.value)}
+              onChange={(e) => {
+                setNewHighSchoolName(e.target.value);
+                setCreateError(null);
+              }}
               onKeyDown={(e) => {
                 if (e.key === 'Enter') {
                   e.preventDefault();
-                  handleAddHighSchool();
+                  void handleCreate(newHighSchoolName);
                 } else if (e.key === 'Escape') {
                   setShowAddForm(false);
                   setNewHighSchoolName('');
+                  setCreateError(null);
                 }
               }}
             />
-            <Button size="sm" onClick={handleAddHighSchool} disabled={!newHighSchoolName.trim()}>
-              Add
+            <Button
+              size="sm"
+              onClick={() => void handleCreate(newHighSchoolName)}
+              disabled={creating || newHighSchoolName.trim().length < MIN_NAME_LENGTH}
+            >
+              {creating ? <Loader2 className="h-3 w-3 animate-spin" /> : 'Add'}
             </Button>
             <Button size="sm" variant="outline" onClick={() => {
               setShowAddForm(false);
               setNewHighSchoolName('');
+              setCreateError(null);
             }}>
               Cancel
             </Button>
@@ -90,7 +124,8 @@ export const HighSchoolAutocomplete = ({
             <button
               type="button"
               className="h-4 w-4 p-0 hover:bg-destructive hover:text-destructive-foreground rounded-sm flex items-center justify-center"
-              onClick={() => onChange(null)}
+              onClick={handleClearSelection}
+              aria-label="Clear selected high school"
             >
               <X className="h-3 w-3" />
             </button>
@@ -105,17 +140,17 @@ export const HighSchoolAutocomplete = ({
             onChange={(e) => {
               const newValue = e.target.value;
               setInputValue(newValue);
+              setCreateError(null);
               
-              if (newValue.length >= 2) {
-                searchHighSchools(newValue);
+              if (newValue.trim().length >= MIN_NAME_LENGTH) {
+                void searchHighSchools(newValue);
                 setShowSuggestions(true);
               } else {
-                setFilteredHighSchools([]);
                 setShowSuggestions(false);
               }
             }}
             onFocus={() => {
-              if (inputValue.length >= 2) {
+              if (inputValue.trim().length >= MIN_NAME_LENGTH) {
                 setShowSuggestions(true);
               }
             }}
@@ -139,6 +174,12 @@ export const HighSchoolAutocomplete = ({
         )}
       </div>
 
+      {createError && (
+        <p role="alert" className="mt-1 text-xs text-destructive">
+          {createError}
+        </p>
+      )}
+
       {showSuggestions && (
         <Card 
           ref={suggestionsRef}
@@ -151,15 +192,12 @@ export const HighSchoolAutocomplete = ({
             </div>
           ) : highSchools.length > 0 ? (
             <div className="py-1">
-              {highSchools.map((highSchool, index) => (
+              {highSchools.map((highSchool) => (
                 <button
                   key={highSchool.id}
                   type="button"
-                  onClick={() => {
-                    onChange(highSchool);
-                    setInputValue('');
-                    setShowSuggestions(false);
-                  }}
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => handleSuggestionClick(highSchool)}
                   className="w-full px-3 py-2 text-left flex items-center gap-2 hover:bg-accent transition-colors"
                 >
                   <School className="w-4 h-4 text-muted-foreground flex-shrink-0" />
@@ -167,22 +205,24 @@ export const HighSchoolAutocomplete = ({
                 </button>
               ))}
             </div>
-          ) : inputValue.length >= 2 ? (
+          ) : inputValue.trim().length >= MIN_NAME_LENGTH ? (
             <div className="p-3 text-center">
               <p className="text-muted-foreground text-sm mb-2">No high schools found</p>
               <button
                 type="button"
-                onClick={async () => {
-                  const newHighSchool = await createHighSchool(inputValue.trim());
-                  if (newHighSchool) {
-                    onChange(newHighSchool);
-                    setInputValue('');
-                    setShowSuggestions(false);
-                  }
-                }}
-                className="text-primary hover:underline text-sm font-medium"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => void handleCreate(inputValue)}
+                disabled={creating}
+                className="text-primary hover:underline text-sm font-medium inline-flex items-center gap-1 disabled:opacity-60"
               >
-                Create "{inputValue}"
+                {creating ? (
+                  <>
+                    <Loader2 className="h-3 w-3 animate-spin" />
+                    Creating…
+                  </>
+                ) : (
+                  <>Create "{inputValue.trim()}"</>
+                )}
               </button>
             </div>
           ) : null}
@@ -193,7 +233,10 @@ export const HighSchoolAutocomplete = ({
         <button
           type="button"
           className="mt-2 text-sm text-primary hover:text-primary/80 flex items-center gap-1"
-          onClick={() => setShowAddForm(true)}
+          onClick={() => {
+            setCreateError(null);
+            setShowAddForm(true);
+          }}
         >
           <Plus className="h-3 w-3" />
           Add your high school

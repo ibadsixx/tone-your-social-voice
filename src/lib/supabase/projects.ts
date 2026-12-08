@@ -22,12 +22,19 @@ export const KNOWN_PROJECT_REFS = Object.freeze({
  */
 export const KNOWN_PROJECT_KEYS = KNOWN_PROJECT_REFS;
 
-/** Registry-local project_key values confirmed by the Phase 3B live snapshot. */
+/**
+ * Registry-local project_key values confirmed against the live registry. The
+ * Phase 3B snapshot covered the first four; the institution catalogs were
+ * confirmed by a later read-only probe of `infrastructure_projects_public`.
+ */
 export const REGISTRY_PROJECT_KEYS = Object.freeze({
   users: 'users-1',
   posts: 'posts-1',
   profiles: 'profiles-1',
   blocking: 'blocking-1',
+  companies: 'companies-1',
+  colleges: 'colleges-1',
+  highSchools: 'high-schools-1',
 } as const);
 
 /**
@@ -42,6 +49,14 @@ export const DOMAIN_PROJECT_KEYS: Readonly<Record<string, string>> = Object.free
   posts: REGISTRY_PROJECT_KEYS.posts,
   profiles: REGISTRY_PROJECT_KEYS.profiles,
   blocking: REGISTRY_PROJECT_KEYS.blocking,
+  // Institution catalogs used by the Work and Education editor. The live
+  // registry has exactly one active project for each domain, but the rows carry
+  // no routing metadata (operation_types is empty). Without an explicit
+  // approved key the resolver correctly fails closed with AMBIGUOUS_ROUTE, so
+  // search and create never leave the browser.
+  companies: REGISTRY_PROJECT_KEYS.companies,
+  colleges: REGISTRY_PROJECT_KEYS.colleges,
+  high_schools: REGISTRY_PROJECT_KEYS.highSchools,
   // live_streams is deliberately absent: the approved live ref is registered
   // only as `lives`, and Phase 3B did not approve an alias.
 });

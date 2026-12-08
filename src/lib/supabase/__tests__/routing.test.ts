@@ -462,6 +462,33 @@ describe('Phase 3F confirmed 13-column registry mappings', () => {
     }
   });
 
+  it('resolves the Work and Education institution catalogs through their approved keys', async () => {
+    // The deployed registry rows for these domains have empty operation_types
+    // and no routing metadata. Only an explicitly approved project key can
+    // select them; without it resolution fails closed with AMBIGUOUS_ROUTE.
+    loadInfrastructureProjects.mockResolvedValue([
+      project(REGISTRY_PROJECT_KEYS.companies, { domain: 'companies' }),
+      project(REGISTRY_PROJECT_KEYS.colleges, { domain: 'colleges' }),
+      project(REGISTRY_PROJECT_KEYS.highSchools, { domain: 'high_schools' }),
+    ]);
+
+    const catalogCases = [
+      { domain: 'companies', key: REGISTRY_PROJECT_KEYS.companies },
+      { domain: 'colleges', key: REGISTRY_PROJECT_KEYS.colleges },
+      { domain: 'high_schools', key: REGISTRY_PROJECT_KEYS.highSchools },
+    ];
+
+    for (const { domain, key } of catalogCases) {
+      for (const operation of ['read', 'write'] as OperationType[]) {
+        await expect(resolveDomainRoute(domain, operation)).resolves.toMatchObject({
+          projectKey: key,
+          domain,
+          operation,
+        });
+      }
+    }
+  });
+
   it('does not treat missing metadata as a domain-only approval', async () => {
     loadInfrastructureProjects.mockResolvedValue([
       project('music-1', { domain: 'music', priority: 0 }),
